@@ -1,4 +1,4 @@
-package handler
+package response
 
 import (
 	"encoding/json"
@@ -11,7 +11,7 @@ type APIResponse struct {
 	Data    interface{} `json:"data,omitempty"`
 }
 
-func writeJSON(w http.ResponseWriter, statusCode int, response APIResponse) {
+func WriteJSON(w http.ResponseWriter, statusCode int, response APIResponse) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 
