@@ -10,6 +10,7 @@ import (
 	"github.com/elzidanecodes/Task-Management/internal/handler"
 	"github.com/elzidanecodes/Task-Management/internal/repository"
 	"github.com/elzidanecodes/Task-Management/internal/service"
+	"github.com/elzidanecodes/Task-Management/internal/middleware"
 )
 
 func main() {
@@ -33,6 +34,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/register", userHandler.Register)
 	mux.HandleFunc("/api/v1/login", userHandler.Login)
+	mux.Handle("/api/v1/profile",
+		middleware.JWTAuthMiddleware(http.HandlerFunc(userHandler.Profile)),
+	)
 
 	// 6. PORT
 	port := os.Getenv("PORT")

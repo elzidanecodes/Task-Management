@@ -2,8 +2,13 @@ package handler
 
 import (
 	"encoding/json"
-	"github.com/elzidanecodes/Task-Management/internal/service"
+	"errors"
 	"net/http"
+
+	"github.com/elzidanecodes/Task-Management/internal/middleware"
+	"github.com/elzidanecodes/Task-Management/internal/response"
+	"github.com/elzidanecodes/Task-Management/internal/service"
+	"github.com/google/uuid"
 )
 
 // DTO request registrasi
@@ -44,7 +49,7 @@ func NewUserHandler(userService *service.UserService) *UserHandler {
 func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, APIResponse{
+		response.WriteJSON(w, http.StatusMethodNotAllowed, response.APIResponse{
 			Status:  "error",
 			Message: "Method not allowed",
 		})
@@ -56,7 +61,7 @@ func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, APIResponse{
+		response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
 			Status:  "error",
 			Message: "Invalid JSON",
 		})
@@ -65,30 +70,30 @@ func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	newUser, err := h.userService.Register(r.Context(), req.Name, req.Email, req.Password)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, APIResponse{
+		response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
 			Status:  "error",
 			Message: err.Error(),
 		})
 		return
 	}
 
-	response := UserResponse{
+	responseUser := UserResponse{
 		ID:        newUser.ID.String(),
 		Name:      newUser.Name,
 		Email:     newUser.Email,
 		CreatedAt: newUser.CreatedAt.Format("2006-01-02 15:04:05"),
 	}
 
-	writeJSON(w, http.StatusCreated, APIResponse{
+	response.WriteJSON(w, http.StatusCreated, response.APIResponse{
 		Status:  "success",
 		Message: "User registered successfully",
-		Data:    response,
+		Data:    responseUser,
 	})
 }
 
 func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, http.StatusMethodNotAllowed, APIResponse{
+		response.WriteJSON(w, http.StatusMethodNotAllowed, response.APIResponse{
 			Status:  "error",
 			Message: "Method not allowed",
 		})
@@ -100,7 +105,7 @@ func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req LoginRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, APIResponse{
+		response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
 			Status:  "error",
 			Message: "Invalid JSON",
 		})
@@ -109,18 +114,76 @@ func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	token, err := h.userService.Login(r.Context(), req.Email, req.Password)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, APIResponse{
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
 			Status:  "error",
 			Message: err.Error(),
 		})
 		return
 	}
 
-	writeJSON(w, http.StatusOK, APIResponse{
+	response.WriteJSON(w, http.StatusOK, response.APIResponse{
 		Status:  "success",
 		Message: "Login successful",
 		Data: LoginResponse{
 			Token: token,
 		},
+	})
+}
+
+func (h *UserHandler) Profile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		response.WriteJSON(w, http.StatusMethodNotAllowed, response.APIResponse{
+			Status:  "error",
+			Message: "Method not allowed",
+		})
+		return
+	}
+
+	userIDValue := r.Context().Value(middleware.UserIDKey)
+	userIDStr, ok := userIDValue.(string)
+	if !ok || userIDStr == "" {
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
+			Status:  "error",
+			Message: "Unauthorized",
+		})
+		return
+	}
+
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
+			Status:  "error",
+			Message: "Invalid user ID in token",
+		})
+		return
+	}
+
+	profile, err := h.userService.GetProfile(r.Context(), userID)
+	if err != nil {
+		if errors.Is(err, service.ErrUserNotFound) {
+			response.WriteJSON(w, http.StatusNotFound, response.APIResponse{
+				Status:  "error",
+				Message: "User not found",
+			})
+			return
+		}
+		response.WriteJSON(w, http.StatusInternalServerError, response.APIResponse{
+			Status:  "error",
+			Message: "Failed to retrieve profile",
+		})
+		return
+	}
+
+	responseUser := UserResponse{
+		ID:        profile.ID.String(),
+		Name:      profile.Name,
+		Email:     profile.Email,
+		CreatedAt: profile.CreatedAt.Format("2006-01-02 15:04:05"),
+	}
+
+	response.WriteJSON(w, http.StatusOK, response.APIResponse{
+		Status:  "success",
+		Message: "Profile retrieved successfully",
+		Data:    responseUser,
 	})
 }

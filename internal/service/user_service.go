@@ -5,10 +5,14 @@ import (
 	"errors"
 	"github.com/elzidanecodes/Task-Management/internal/model"
 	"github.com/elzidanecodes/Task-Management/internal/repository"
+	"github.com/elzidanecodes/Task-Management/internal/utils"
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"net/mail"
 	"time"
+)
+var (
+	ErrUserNotFound = errors.New("user not found")
 )
 
 type UserService struct {
@@ -80,9 +84,30 @@ func (s *UserService) Login(ctx context.Context, email string, plainPassword str
 		return "", errors.New("email dan password salah")
 	}
 
-	dummyToken := "jwt_token_placeholder"
+	token, err := utils.GenerateToken(user.ID, user.Email)
+	if err != nil {
+		return "", err
+	}
 
-	return dummyToken, nil
+	return token, nil
+}
+
+func (s *UserService) GetProfile(ctx context.Context, userID uuid.UUID) (*model.User, error){
+	if userID == uuid.Nil {
+		return nil, errors.New("user ID tidak valid")
+	}
+
+	user, err := s.repo.GetByID(ctx, userID)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if user == nil {
+		return nil, ErrUserNotFound
+	}
+
+	return user, nil
 }
 
 func isValidEmail(email string) bool {
