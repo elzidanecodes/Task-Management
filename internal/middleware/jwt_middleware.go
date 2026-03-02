@@ -2,13 +2,13 @@ package middleware
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
-	"fmt"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/elzidanecodes/Task-Management/internal/response"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 type contextKey string
@@ -52,7 +52,7 @@ func JWTAuthMiddleware(next http.Handler) http.Handler {
 			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 				return nil, fmt.Errorf("metode enkripsi tidak valid: %v", token.Header["alg"])
 			}
-			
+
 			return []byte(secret), nil
 		})
 

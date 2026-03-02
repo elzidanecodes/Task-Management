@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"time"
 )
+
 var (
 	ErrUserNotFound = errors.New("user not found")
 )
@@ -92,7 +93,7 @@ func (s *UserService) Login(ctx context.Context, email string, plainPassword str
 	return token, nil
 }
 
-func (s *UserService) GetProfile(ctx context.Context, userID uuid.UUID) (*model.User, error){
+func (s *UserService) GetProfile(ctx context.Context, userID uuid.UUID) (*model.User, error) {
 	if userID == uuid.Nil {
 		return nil, errors.New("user ID tidak valid")
 	}

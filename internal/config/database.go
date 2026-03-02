@@ -9,7 +9,6 @@ import (
 	_ "github.com/lib/pq"
 )
 
-
 func InitDB() (*sql.DB, error) {
 
 	err := godotenv.Load()
