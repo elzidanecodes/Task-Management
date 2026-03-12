@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/elzidanecodes/Task-Management/internal/config"
 	"github.com/elzidanecodes/Task-Management/internal/handler"
@@ -46,6 +47,10 @@ func main() {
 		middleware.JWTAuthMiddleware(http.HandlerFunc(projectHandler.Projects)),
 	)
 
+	handlerChain := middleware.Recovery(
+		middleware.RequestLogger(mux),
+	)
+
 	// PORT
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -55,7 +60,14 @@ func main() {
 	fmt.Printf("Server berjalan di http://localhost:%s\n", port)
 
 	// START SERVER
-	if err := http.ListenAndServe(":"+port, mux); err != nil {
+	server := &http.Server{
+		Addr:         ":" + port,
+		Handler:      handlerChain,
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: 10 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatalf("Server gagal menyala: %v", err)
 	}
 }

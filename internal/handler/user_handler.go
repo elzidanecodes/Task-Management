@@ -2,7 +2,6 @@ package handler
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/elzidanecodes/Task-Management/internal/middleware"
@@ -70,10 +69,7 @@ func (h *UserHandler) Register(w http.ResponseWriter, r *http.Request) {
 
 	newUser, err := h.userService.Register(r.Context(), req.Name, req.Email, req.Password)
 	if err != nil {
-		response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
-			Status:  "error",
-			Message: err.Error(),
-		})
+		HandleError(w, err)
 		return
 	}
 
@@ -114,10 +110,7 @@ func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	token, err := h.userService.Login(r.Context(), req.Email, req.Password)
 	if err != nil {
-		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
-			Status:  "error",
-			Message: err.Error(),
-		})
+		HandleError(w, err)
 		return
 	}
 
@@ -160,17 +153,7 @@ func (h *UserHandler) Profile(w http.ResponseWriter, r *http.Request) {
 
 	profile, err := h.userService.GetProfile(r.Context(), userID)
 	if err != nil {
-		if errors.Is(err, service.ErrUserNotFound) {
-			response.WriteJSON(w, http.StatusNotFound, response.APIResponse{
-				Status:  "error",
-				Message: "User not found",
-			})
-			return
-		}
-		response.WriteJSON(w, http.StatusInternalServerError, response.APIResponse{
-			Status:  "error",
-			Message: "Failed to retrieve profile",
-		})
+		HandleError(w, err)
 		return
 	}
 

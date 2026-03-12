@@ -2,7 +2,6 @@ package handler
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	"github.com/elzidanecodes/Task-Management/internal/middleware"
@@ -75,18 +74,7 @@ func (h *ProjectHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 
 	project, err := h.service.CreateProject(r.Context(), req.Name, req.Description, userID)
 	if err != nil {
-		if errors.Is(err, service.ErrProjectNameRequired) || errors.Is(err, service.ErrOwnerIDRequired) {
-			response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
-				Status:  "error",
-				Message: err.Error(),
-			})
-			return
-		}
-
-		response.WriteJSON(w, http.StatusInternalServerError, response.APIResponse{
-			Status:  "error",
-			Message: "failed to create project",
-		})
+		HandleError(w, err)
 		return
 	}
 
@@ -134,18 +122,7 @@ func (h *ProjectHandler) ListMyProjects(w http.ResponseWriter, r *http.Request) 
 
 	projects, err := h.service.ListMyProjects(r.Context(), userID)
 	if err != nil {
-		if errors.Is(err, service.ErrOwnerIDRequired) {
-			response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
-				Status:  "error",
-				Message: err.Error(),
-			})
-			return
-		}
-
-		response.WriteJSON(w, http.StatusInternalServerError, response.APIResponse{
-			Status:  "error",
-			Message: "failed to retrieve projects",
-		})
+		HandleError(w, err)
 		return
 	}
 
