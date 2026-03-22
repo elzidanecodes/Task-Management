@@ -82,3 +82,56 @@ func (r *taskRepositoryPostgres) GetByProjectID(ctx context.Context, projectID u
 
 	return tasks, nil
 }
+
+func (r *taskRepositoryPostgres) GetByID(ctx context.Context, id uuid.UUID) (*model.Task, error) {
+	query := `
+	SELECT id, project_id, title, description, status, assignee_id, created_at, updated_at
+	FROM tasks
+	WHERE id = $1
+	`
+
+	var t model.Task
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&t.ID,
+		&t.ProjectID,
+		&t.Title,
+		&t.Description,
+		&t.Status,
+		&t.AssigneeID,
+		&t.CreatedAt,
+		&t.UpdatedAt,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &t, nil
+}
+
+func (r *taskRepositoryPostgres) Update(ctx context.Context, task *model.Task) error {
+	query := `
+	UPDATE tasks
+	SET title = $1, description = $2, status = $3, assignee_id = $4, updated_at = $5
+	WHERE id = $6
+	`
+
+	_, err := r.db.ExecContext(
+		ctx,
+		query,
+		task.Title,
+		task.Description,
+		task.Status,
+		task.AssigneeID,
+		task.UpdatedAt,
+		task.ID,
+	)
+
+	return err
+}
+
+func (r *taskRepositoryPostgres) Delete(ctx context.Context, id uuid.UUID) error {
+	query := `DELETE FROM tasks WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id)
+	return err
+}

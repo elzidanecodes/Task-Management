@@ -86,3 +86,20 @@ func (r *userRepositoryPostgres) GetByID(ctx context.Context, id uuid.UUID) (*mo
 
 	return &user, nil
 }
+
+func (r *userRepositoryPostgres) Update(ctx context.Context, user *model.User) error {
+	query := `
+		UPDATE users
+		SET name = $1, email = $2
+		WHERE id = $3
+	`
+
+	_, err := r.db.ExecContext(ctx, query, user.Name, user.Email, user.ID)
+	return err
+}
+
+func (r *userRepositoryPostgres) Delete(ctx context.Context, id uuid.UUID) error {
+	query := `DELETE FROM users WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id)
+	return err
+}

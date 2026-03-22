@@ -74,3 +74,43 @@ func (r *projectRepositoryPostgres) GetByOwnerID(ctx context.Context, ownerID uu
 
 	return projects, nil
 }
+
+func (r *projectRepositoryPostgres) GetByID(ctx context.Context, id uuid.UUID) (*model.Project, error) {
+	query := `
+		SELECT id, name, description, owner_id, created_at
+		FROM projects
+		WHERE id = $1
+	`
+
+	var p model.Project
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&p.ID,
+		&p.Name,
+		&p.Description,
+		&p.OwnerID,
+		&p.CreatedAt,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return &p, nil
+}
+
+func (r *projectRepositoryPostgres) Update(ctx context.Context, project *model.Project) error {
+	query := `
+		UPDATE projects
+		SET name = $1, description = $2
+		WHERE id = $3
+	`
+
+	_, err := r.db.ExecContext(ctx, query, project.Name, project.Description, project.ID)
+	return err
+}
+
+func (r *projectRepositoryPostgres) Delete(ctx context.Context, id uuid.UUID) error {
+	query := `DELETE FROM projects WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id)
+	return err
+}

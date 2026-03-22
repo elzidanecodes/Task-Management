@@ -54,6 +54,12 @@ func main() {
 	mux.Handle("/api/v1/projects/{projectID}/tasks",
 		middleware.JWTAuthMiddleware(http.HandlerFunc(taskHandler.Tasks)),
 	)
+	mux.Handle("/api/v1/projects/{projectID}",
+		middleware.JWTAuthMiddleware(http.HandlerFunc(projectHandler.ProjectByID)),
+	)
+	mux.Handle("/api/v1/projects/{projectID}/tasks/{taskID}",
+		middleware.JWTAuthMiddleware(http.HandlerFunc(taskHandler.TaskByID)),
+	)
 
 	handlerChain := middleware.Recovery(
 		middleware.RequestLogger(mux),

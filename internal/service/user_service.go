@@ -111,6 +111,55 @@ func (s *UserService) GetProfile(ctx context.Context, userID uuid.UUID) (*model.
 	return user, nil
 }
 
+func (s *UserService) UpdateProfile(ctx context.Context, userID uuid.UUID, name string, email string) (*model.User, error) {
+	if name == "" || email == "" {
+		return nil, errors.New("nama dan email tidak boleh kosong")
+	}
+
+	if !isValidEmail(email) {
+		return nil, errors.New("format email tidak valid")
+	}
+
+	user, err := s.repo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if user == nil {
+		return nil, ErrUserNotFound
+	}
+
+	// Cek jika email berubah, pastikan email baru belum terdaftar
+	if user.Email != email {
+		existingUser, err := s.repo.GetByEmail(ctx, email)
+		if err == nil && existingUser != nil {
+			return nil, errors.New("email sudah terdaftar")
+		}
+	}
+
+	user.Name = name
+	user.Email = email
+
+	if err := s.repo.Update(ctx, user); err != nil {
+		return nil, err
+	}
+
+	return user, nil
+}
+
+func (s *UserService) DeleteAccount(ctx context.Context, userID uuid.UUID) error {
+	user, err := s.repo.GetByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+
+	if user == nil {
+		return ErrUserNotFound
+	}
+
+	return s.repo.Delete(ctx, userID)
+}
+
 func isValidEmail(email string) bool {
 	_, err := mail.ParseAddress(email)
 	return err == nil

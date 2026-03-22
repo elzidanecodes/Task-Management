@@ -124,14 +124,22 @@ func (h *UserHandler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *UserHandler) Profile(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
+		h.GetProfile(w, r)
+	case http.MethodPut:
+		h.UpdateProfile(w, r)
+	case http.MethodDelete:
+		h.DeleteAccount(w, r)
+	default:
 		response.WriteJSON(w, http.StatusMethodNotAllowed, response.APIResponse{
 			Status:  "error",
 			Message: "Method not allowed",
 		})
-		return
 	}
+}
 
+func (h *UserHandler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	userIDValue := r.Context().Value(middleware.UserIDKey)
 	userIDStr, ok := userIDValue.(string)
 	if !ok || userIDStr == "" {
@@ -168,5 +176,93 @@ func (h *UserHandler) Profile(w http.ResponseWriter, r *http.Request) {
 		Status:  "success",
 		Message: "Profile retrieved successfully",
 		Data:    responseUser,
+	})
+}
+
+type UpdateProfileRequest struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+func (h *UserHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
+	userIDValue := r.Context().Value(middleware.UserIDKey)
+	userIDStr, ok := userIDValue.(string)
+	if !ok || userIDStr == "" {
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
+			Status:  "error",
+			Message: "Unauthorized",
+		})
+		return
+	}
+
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
+			Status:  "error",
+			Message: "Invalid user ID in token",
+		})
+		return
+	}
+
+	defer r.Body.Close()
+
+	var req UpdateProfileRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
+			Status:  "error",
+			Message: "Invalid JSON",
+		})
+		return
+	}
+
+	user, err := h.userService.UpdateProfile(r.Context(), userID, req.Name, req.Email)
+	if err != nil {
+		HandleError(w, err)
+		return
+	}
+
+	responseUser := UserResponse{
+		ID:        user.ID.String(),
+		Name:      user.Name,
+		Email:     user.Email,
+		CreatedAt: user.CreatedAt.Format("2006-01-02 15:04:05"),
+	}
+
+	response.WriteJSON(w, http.StatusOK, response.APIResponse{
+		Status:  "success",
+		Message: "Profile updated successfully",
+		Data:    responseUser,
+	})
+}
+
+func (h *UserHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	userIDValue := r.Context().Value(middleware.UserIDKey)
+	userIDStr, ok := userIDValue.(string)
+	if !ok || userIDStr == "" {
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
+			Status:  "error",
+			Message: "Unauthorized",
+		})
+		return
+	}
+
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		response.WriteJSON(w, http.StatusUnauthorized, response.APIResponse{
+			Status:  "error",
+			Message: "Invalid user ID in token",
+		})
+		return
+	}
+
+	err = h.userService.DeleteAccount(r.Context(), userID)
+	if err != nil {
+		HandleError(w, err)
+		return
+	}
+
+	response.WriteJSON(w, http.StatusOK, response.APIResponse{
+		Status:  "success",
+		Message: "Account deleted successfully",
 	})
 }
