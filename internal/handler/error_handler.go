@@ -28,7 +28,8 @@ func HandleError(w http.ResponseWriter, err error) {
 	}
 
 	if errors.Is(err, service.ErrProjectNameRequired) ||
-		errors.Is(err, service.ErrOwnerIDRequired) {
+		errors.Is(err, service.ErrOwnerIDRequired) ||
+		errors.Is(err, service.ErrTaskTitleRequired) {
 
 		response.WriteJSON(w, http.StatusBadRequest, response.APIResponse{
 			Status:  "error",

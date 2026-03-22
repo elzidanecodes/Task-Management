@@ -36,6 +36,11 @@ func main() {
 	projectService := service.NewProjectService(projectRepo)
 	projectHandler := handler.NewProjectHandler(projectService)
 
+	// SETUP TASK
+	taskRepo := repository.NewTaskRepositoryPostgres(db)
+	taskService := service.NewTaskService(taskRepo)
+	taskHandler := handler.NewTaskHandler(taskService)
+
 	// SETUP ROUTER
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/register", userHandler.Register)
@@ -45,6 +50,9 @@ func main() {
 	)
 	mux.Handle("/api/v1/projects",
 		middleware.JWTAuthMiddleware(http.HandlerFunc(projectHandler.Projects)),
+	)
+	mux.Handle("/api/v1/projects/{projectID}/tasks",
+		middleware.JWTAuthMiddleware(http.HandlerFunc(taskHandler.Tasks)),
 	)
 
 	handlerChain := middleware.Recovery(
