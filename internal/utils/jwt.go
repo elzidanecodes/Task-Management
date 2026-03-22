@@ -14,10 +14,17 @@ func GenerateToken(userID uuid.UUID, email string) (string, error) {
 		return "", jwt.ErrInvalidKey
 	}
 
+	// Read expiry duration from env, default to 24h
+	expiresIn := os.Getenv("JWT_EXPIRES_IN")
+	duration, err := time.ParseDuration(expiresIn)
+	if err != nil {
+		duration = 24 * time.Hour
+	}
+
 	claims := jwt.MapClaims{
 		"sub":   userID.String(),
 		"email": email,
-		"exp":   time.Now().Add(15 * time.Minute).Unix(),
+		"exp":   time.Now().Add(duration).Unix(),
 		"iat":   time.Now().Unix(),
 	}
 

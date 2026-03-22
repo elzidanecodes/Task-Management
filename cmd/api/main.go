@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/elzidanecodes/Task-Management/internal/config"
@@ -71,8 +74,6 @@ func main() {
 		port = "8080"
 	}
 
-	fmt.Printf("Server berjalan di http://localhost:%s\n", port)
-
 	// START SERVER
 	server := &http.Server{
 		Addr:         ":" + port,
@@ -81,7 +82,28 @@ func main() {
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatalf("Server gagal menyala: %v", err)
+
+	// GRACEFUL SHUTDOWN
+	go func() {
+		fmt.Printf("Server berjalan di http://localhost:%s\n", port)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("Server gagal menyala: %v", err)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	log.Println("Shutting down server...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := server.Shutdown(ctx); err != nil {
+		log.Fatalf("Server forced to shutdown: %v", err)
 	}
+
+	log.Println("Server stopped gracefully")
 }
+
