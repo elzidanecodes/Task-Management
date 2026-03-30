@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"sync"
+	"time"
 )
 
 const defaultWorkerCount = 3
@@ -13,12 +14,15 @@ const defaultWorkerCount = 3
 //   - Subscribe handler ke EventType
 //   - Jalankan N goroutine sebagai consumer
 //   - Dispatch event ke registered handler
+//   - Retry failed handlers dengan exponential backoff
 type Worker struct {
-	bus        Bus
-	handlers   map[EventType][]Handler
-	mu         sync.RWMutex
-	numWorkers int
-	wg         sync.WaitGroup
+	bus               Bus
+	handlers          map[EventType][]Handler
+	mu                sync.RWMutex
+	numWorkers        int
+	wg                sync.WaitGroup
+	retryPolicy       RetryPolicy
+	deadLetterHandler DeadLetterHandler
 }
 
 // WorkerOption untuk konfigurasi Worker (functional options pattern).
@@ -31,12 +35,31 @@ func WithWorkerCount(n int) WorkerOption {
 	}
 }
 
+// WithRetryPolicy mengatur retry policy untuk failed handlers.
+func WithRetryPolicy(rp RetryPolicy) WorkerOption {
+	return func(w *Worker) {
+		w.retryPolicy = rp
+	}
+}
+
+// WithDeadLetterHandler mengatur callback untuk event yang gagal setelah semua retry.
+func WithDeadLetterHandler(dlh DeadLetterHandler) WorkerOption {
+	return func(w *Worker) {
+		w.deadLetterHandler = dlh
+	}
+}
+
 // NewWorker membuat Worker baru. Belum start sampai Start() dipanggil.
 func NewWorker(bus Bus, opts ...WorkerOption) *Worker {
 	w := &Worker{
-		bus:        bus,
-		handlers:   make(map[EventType][]Handler),
-		numWorkers: defaultWorkerCount,
+		bus:         bus,
+		handlers:    make(map[EventType][]Handler),
+		numWorkers:  defaultWorkerCount,
+		retryPolicy: DefaultRetryPolicy(),
+		deadLetterHandler: func(e Event, err error, attempts int) {
+			log.Printf("[DEAD-LETTER] event permanently failed: type=%s id=%s attempts=%d err=%v",
+				e.Type, e.ID, attempts, err)
+		},
 	}
 
 	for _, opt := range opts {
@@ -62,7 +85,7 @@ func (w *Worker) Start(ctx context.Context) {
 		w.wg.Add(1)
 		go w.run(ctx, i)
 	}
-	log.Printf("[WORKER] started %d workers", w.numWorkers)
+	log.Printf("[WORKER] started %d workers (max_retries=%d)", w.numWorkers, w.retryPolicy.MaxRetries)
 }
 
 // Stop menunggu semua worker goroutine selesai.
@@ -87,6 +110,7 @@ func (w *Worker) run(ctx context.Context, id int) {
 }
 
 // dispatch menjalankan semua handler yang terdaftar untuk EventType dari event.
+// Setiap handler yang gagal akan di-retry sesuai RetryPolicy.
 func (w *Worker) dispatch(ctx context.Context, e Event) {
 	w.mu.RLock()
 	handlers, exists := w.handlers[e.Type]
@@ -98,9 +122,42 @@ func (w *Worker) dispatch(ctx context.Context, e Event) {
 	}
 
 	for _, h := range handlers {
-		if err := h(ctx, e); err != nil {
-			log.Printf("[WORKER] handler error: type=%s id=%s err=%v", e.Type, e.ID, err)
-			// Retry logic akan ditambahkan di Step 5
+		w.executeWithRetry(ctx, e, h)
+	}
+}
+
+// executeWithRetry menjalankan handler dengan retry logic.
+// Menggunakan exponential backoff dari RetryPolicy.
+func (w *Worker) executeWithRetry(ctx context.Context, e Event, h Handler) {
+	var lastErr error
+
+	for attempt := 0; attempt <= w.retryPolicy.MaxRetries; attempt++ {
+		// Delay sebelum retry (skip delay untuk attempt pertama)
+		if attempt > 0 {
+			delay := w.retryPolicy.DelayForAttempt(attempt - 1)
+			log.Printf("[WORKER] retrying: type=%s id=%s attempt=%d/%d delay=%v",
+				e.Type, e.ID, attempt, w.retryPolicy.MaxRetries, delay)
+
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				log.Printf("[WORKER] retry cancelled: type=%s id=%s err=%v", e.Type, e.ID, ctx.Err())
+				return
+			}
 		}
+
+		lastErr = h(ctx, e)
+		if lastErr == nil {
+			return // Success
+		}
+
+		log.Printf("[WORKER] handler failed: type=%s id=%s attempt=%d err=%v",
+			e.Type, e.ID, attempt, lastErr)
+	}
+
+	// Semua retry habis — kirim ke dead letter
+	totalAttempts := w.retryPolicy.MaxRetries + 1
+	if w.deadLetterHandler != nil {
+		w.deadLetterHandler(e, lastErr, totalAttempts)
 	}
 }
