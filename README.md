@@ -1,6 +1,15 @@
 # 📋 Task Management API
 
-RESTful API untuk manajemen task dan project, dibangun dengan **Go** menggunakan standard library `net/http`.
+RESTful API + **Event-Driven Internal System** untuk manajemen task dan project, dibangun dengan **Go** menggunakan standard library `net/http`.
+
+## ✨ Features
+
+- **REST API** — CRUD untuk User, Project, Task
+- **JWT Authentication** — Secure endpoints dengan HS256 token
+- **Event-Driven Architecture** — Async event processing untuk task lifecycle
+- **Background Worker Pool** — Configurable goroutine consumer pool
+- **Retry Mechanism** — Exponential backoff dengan dead letter handler
+- **Graceful Shutdown** — Server, event bus, dan worker shutdown dengan benar
 
 ## Tech Stack
 
@@ -9,21 +18,54 @@ RESTful API untuk manajemen task dan project, dibangun dengan **Go** menggunakan
 - **JWT (HS256)** — Authentication
 - **bcrypt** — Password hashing
 
+## Architecture
+
+```
+┌─────────────┐     ┌──────────────┐     ┌─────────────┐
+│  HTTP Layer │     │   Service    │     │  Repository  │
+│  (Handler)  │────▶│  (Business)  │────▶│ (Database)   │
+└─────────────┘     └──────┬───────┘     └─────────────┘
+                           │ publish
+                    ┌──────▼───────┐
+                    │   Event Bus  │  ← in-memory channel queue
+                    │  (MemoryBus) │
+                    └──────┬───────┘
+                           │ consume
+                    ┌──────▼───────┐
+                    │    Worker    │  ← goroutine pool (N workers)
+                    │    Pool      │
+                    └──────┬───────┘
+                           │ dispatch
+               ┌───────────┼───────────┐
+               ▼           ▼           ▼
+          Log Handler  Notify Handler  ... (extensible)
+```
+
 ## Project Structure
 
 ```
 .
-├── cmd/api/main.go              # Entry point
+├── cmd/api/main.go                          # Entry point + dependency wiring
 ├── internal/
-│   ├── config/                  # Database configuration
-│   ├── handler/                 # HTTP handlers (controllers)
-│   ├── middleware/               # JWT auth, logger, recovery
-│   ├── model/                   # Data models
-│   ├── repository/              # Database access layer
-│   ├── response/                # Standardized API response
-│   ├── service/                 # Business logic
-│   └── utils/                   # JWT token generation
-└── migrations/                  # SQL migration files
+│   ├── config/                              # Database configuration
+│   ├── handler/                             # HTTP handlers (controllers)
+│   ├── middleware/                           # JWT auth, logger, recovery
+│   ├── model/                               # Data models
+│   ├── repository/                          # Database access layer
+│   ├── response/                            # Standardized API response
+│   ├── service/                             # Business logic + event publishing
+│   ├── utils/                               # JWT token generation
+│   └── event/                               # Event-driven system
+│       ├── event.go                         # Event model, types, payloads
+│       ├── bus.go                           # Bus interface (pure queue)
+│       ├── memory_bus.go                    # In-memory channel implementation
+│       ├── worker.go                        # Worker pool + retry + dispatch
+│       ├── retry.go                         # RetryPolicy (exponential backoff)
+│       ├── errors.go                        # Sentinel errors
+│       └── handler/                         # Event handlers
+│           ├── log_handler.go               # Audit trail logging
+│           └── notification_handler.go      # Notification simulation
+└── migrations/                              # SQL migration files
 ```
 
 ## Setup
@@ -111,6 +153,66 @@ Server berjalan di `http://localhost:8080`
 
 > 🔒 = Memerlukan JWT token di header: `Authorization: Bearer <token>`
 
+## Event System
+
+### Event Types
+
+| Event | Trigger | Payload |
+|-------|---------|---------|
+| `task.created` | Task baru dibuat | TaskID, ProjectID, Title, Description |
+| `task.updated` | Task diupdate | TaskID, Title, OldStatus, NewStatus |
+| `task.assigned` | Task di-assign ke user | TaskID, AssigneeID, AssignedBy |
+| `task.deleted` | Task dihapus | TaskID, ProjectID |
+
+### Event Flow
+
+```
+1. TaskService.CreateTask() berhasil simpan ke DB
+2. EventBus.Publish(TaskCreated) → masuk ke channel buffer
+3. Worker goroutine pick up event dari channel
+4. Worker dispatch ke semua registered handler:
+   ├── LogHandler     → log audit trail
+   └── NotifyHandler  → simulate notification
+5. Jika handler gagal → retry dengan exponential backoff
+6. Jika semua retry gagal → DeadLetterHandler
+```
+
+### Retry Policy (Default)
+
+| Config | Value |
+|--------|-------|
+| Max Retries | 3 |
+| Initial Delay | 100ms |
+| Max Delay | 5s |
+| Multiplier | 2x (exponential) |
+
+```
+Attempt 0:  execute immediately
+Attempt 1:  wait 100ms  → retry
+Attempt 2:  wait 200ms  → retry
+Attempt 3:  wait 400ms  → retry
+ALL FAILED: → DeadLetterHandler
+```
+
+### Konfigurasi Worker
+
+Worker bisa dikonfigurasi di `main.go`:
+
+```go
+eventWorker := event.NewWorker(eventBus,
+    event.WithWorkerCount(5),                    // 5 consumer goroutines
+    event.WithRetryPolicy(event.RetryPolicy{     // custom retry
+        MaxRetries:   5,
+        InitialDelay: 200 * time.Millisecond,
+        MaxDelay:     10 * time.Second,
+        Multiplier:   2.0,
+    }),
+    event.WithDeadLetterHandler(func(e event.Event, err error, attempts int) {
+        // custom: simpan ke DB, alert ke Slack, dll.
+    }),
+)
+```
+
 ## Contoh Request
 
 ### Register
@@ -138,7 +240,7 @@ curl -X POST http://localhost:8080/api/v1/projects \
   -d '{"name":"My Project","description":"Deskripsi project"}'
 ```
 
-### Buat Task
+### Buat Task (triggers `task.created` event)
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/projects/<PROJECT_ID>/tasks \
@@ -147,7 +249,7 @@ curl -X POST http://localhost:8080/api/v1/projects/<PROJECT_ID>/tasks \
   -d '{"title":"Task pertama","description":"Deskripsi task"}'
 ```
 
-### Update Task Status
+### Update Task Status (triggers `task.updated` event)
 
 ```bash
 curl -X PUT http://localhost:8080/api/v1/projects/<PROJECT_ID>/tasks/<TASK_ID> \
