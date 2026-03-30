@@ -3,19 +3,19 @@ package event
 import "context"
 
 // Handler adalah function yang akan dieksekusi saat event diterima.
-// Jika return error, event bisa di-retry oleh worker (nanti).
+// Jika return error, event bisa di-retry oleh worker.
 type Handler func(ctx context.Context, e Event) error
 
-// Bus adalah interface utama event system.
-// Semua implementasi (in-memory, Redis, Kafka) harus implement ini.
+// Bus adalah interface untuk event queue.
+// Tanggung jawab Bus HANYA: buffer event dan expose channel untuk consumer.
+// Dispatch ke handler dilakukan oleh Worker (separation of concerns).
 type Bus interface {
-	// Publish mengirim event ke queue untuk diproses secara async.
+	// Publish mengirim event ke queue.
 	Publish(ctx context.Context, e Event) error
 
-	// Subscribe mendaftarkan handler untuk EventType tertentu.
-	// Bisa ada multiple handler untuk satu EventType.
-	Subscribe(eventType EventType, handler Handler)
+	// Events mengembalikan read-only channel untuk dikonsumsi oleh Worker.
+	Events() <-chan Event
 
-	// Close membersihkan resources dan menghentikan processing.
+	// Close menutup queue dan membersihkan resources.
 	Close() error
 }

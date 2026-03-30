@@ -3,18 +3,14 @@ package event
 import (
 	"context"
 	"log"
-	"sync"
 )
 
 const defaultBufferSize = 256
 
 // MemoryBus adalah implementasi in-memory dari Bus interface.
-// Menggunakan Go channel sebagai event queue dan goroutine sebagai consumer.
+// Pure queue — hanya buffer event di channel, tidak dispatch ke handler.
 type MemoryBus struct {
 	queue      chan Event
-	handlers   map[EventType][]Handler
-	mu         sync.RWMutex
-	wg         sync.WaitGroup
 	closed     chan struct{}
 	bufferSize int
 }
@@ -29,10 +25,9 @@ func WithBufferSize(size int) MemoryBusOption {
 	}
 }
 
-// NewMemoryBus membuat instance MemoryBus baru dan langsung mulai processing.
+// NewMemoryBus membuat instance MemoryBus baru.
 func NewMemoryBus(opts ...MemoryBusOption) *MemoryBus {
 	mb := &MemoryBus{
-		handlers:   make(map[EventType][]Handler),
 		closed:     make(chan struct{}),
 		bufferSize: defaultBufferSize,
 	}
@@ -43,10 +38,7 @@ func NewMemoryBus(opts ...MemoryBusOption) *MemoryBus {
 
 	mb.queue = make(chan Event, mb.bufferSize)
 
-	// Start consumer goroutine
-	mb.wg.Add(1)
-	go mb.processEvents()
-
+	log.Printf("[EVENT-BUS] started (buffer_size=%d)", mb.bufferSize)
 	return mb
 }
 
@@ -57,56 +49,22 @@ func (mb *MemoryBus) Publish(ctx context.Context, e Event) error {
 	case <-mb.closed:
 		return ErrBusClosed
 	case mb.queue <- e:
-		log.Printf("[EVENT] published: type=%s id=%s", e.Type, e.ID)
+		log.Printf("[EVENT-BUS] published: type=%s id=%s", e.Type, e.ID)
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 }
 
-// Subscribe mendaftarkan handler untuk EventType tertentu.
-// Thread-safe, bisa dipanggil dari goroutine manapun.
-func (mb *MemoryBus) Subscribe(eventType EventType, handler Handler) {
-	mb.mu.Lock()
-	defer mb.mu.Unlock()
-	mb.handlers[eventType] = append(mb.handlers[eventType], handler)
-	log.Printf("[EVENT] subscribed: type=%s (total_handlers=%d)", eventType, len(mb.handlers[eventType]))
+// Events mengembalikan read-only channel untuk dikonsumsi oleh Worker.
+func (mb *MemoryBus) Events() <-chan Event {
+	return mb.queue
 }
 
-// Close menghentikan processing dan menunggu semua event selesai diproses.
+// Close menutup queue. Worker yang membaca dari Events() akan berhenti.
 func (mb *MemoryBus) Close() error {
 	close(mb.closed)
 	close(mb.queue)
-	mb.wg.Wait()
-	log.Println("[EVENT] bus closed")
+	log.Println("[EVENT-BUS] closed")
 	return nil
-}
-
-// processEvents adalah consumer loop yang berjalan di background goroutine.
-// Membaca event dari queue dan dispatch ke semua registered handler.
-func (mb *MemoryBus) processEvents() {
-	defer mb.wg.Done()
-
-	for e := range mb.queue {
-		mb.dispatch(e)
-	}
-}
-
-// dispatch menjalankan semua handler yang terdaftar untuk EventType dari event.
-func (mb *MemoryBus) dispatch(e Event) {
-	mb.mu.RLock()
-	handlers, exists := mb.handlers[e.Type]
-	mb.mu.RUnlock()
-
-	if !exists || len(handlers) == 0 {
-		log.Printf("[EVENT] no handler for: type=%s id=%s", e.Type, e.ID)
-		return
-	}
-
-	for _, h := range handlers {
-		if err := h(context.Background(), e); err != nil {
-			log.Printf("[EVENT] handler error: type=%s id=%s err=%v", e.Type, e.ID, err)
-			// Retry logic akan ditambahkan nanti
-		}
-	}
 }

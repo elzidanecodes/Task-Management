@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/elzidanecodes/Task-Management/internal/config"
+	"github.com/elzidanecodes/Task-Management/internal/event"
 	"github.com/elzidanecodes/Task-Management/internal/handler"
 	"github.com/elzidanecodes/Task-Management/internal/middleware"
 	"github.com/elzidanecodes/Task-Management/internal/repository"
@@ -39,9 +40,19 @@ func main() {
 	projectService := service.NewProjectService(projectRepo)
 	projectHandler := handler.NewProjectHandler(projectService)
 
+	// SETUP EVENT BUS + WORKER
+	eventBus := event.NewMemoryBus()
+	eventWorker := event.NewWorker(eventBus, event.WithWorkerCount(3))
+
+	// TODO: Register event handlers di sini (Step 4)
+	// eventWorker.Subscribe(event.TaskCreated, handlers.OnTaskCreated)
+
+	// Start worker pool
+	eventWorker.Start(context.Background())
+
 	// SETUP TASK
 	taskRepo := repository.NewTaskRepositoryPostgres(db)
-	taskService := service.NewTaskService(taskRepo)
+	taskService := service.NewTaskService(taskRepo, eventBus)
 	taskHandler := handler.NewTaskHandler(taskService)
 
 	// SETUP ROUTER
@@ -103,6 +114,12 @@ func main() {
 	if err := server.Shutdown(ctx); err != nil {
 		log.Fatalf("Server forced to shutdown: %v", err)
 	}
+
+	// Shutdown sequence: close bus (stop accepting) → wait worker (drain queue)
+	if err := eventBus.Close(); err != nil {
+		log.Printf("Event bus close error: %v", err)
+	}
+	eventWorker.Stop()
 
 	log.Println("Server stopped gracefully")
 }
