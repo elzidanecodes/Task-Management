@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/elzidanecodes/Task-Management/internal/event"
 	"github.com/elzidanecodes/Task-Management/internal/model"
 	"github.com/elzidanecodes/Task-Management/internal/repository"
 	"github.com/google/uuid"
@@ -18,11 +19,15 @@ var (
 )
 
 type TaskService struct {
-	repo repository.TaskRepository
+	repo     repository.TaskRepository
+	eventBus event.Bus
 }
 
-func NewTaskService(repo repository.TaskRepository) *TaskService {
-	return &TaskService{repo: repo}
+func NewTaskService(repo repository.TaskRepository, eventBus event.Bus) *TaskService {
+	return &TaskService{
+		repo:     repo,
+		eventBus: eventBus,
+	}
 }
 
 func (s *TaskService) CreateTask(
@@ -50,6 +55,14 @@ func (s *TaskService) CreateTask(
 	if err != nil {
 		return nil, err
 	}
+
+	// Publish TaskCreated event
+	s.publishEvent(ctx, event.TaskCreated, event.TaskCreatedPayload{
+		TaskID:      task.ID,
+		ProjectID:   task.ProjectID,
+		Title:       task.Title,
+		Description: task.Description,
+	})
 
 	return task, nil
 }
@@ -98,6 +111,8 @@ func (s *TaskService) UpdateTask(
 		return nil, err
 	}
 
+	oldStatus := string(task.Status)
+
 	task.Title = title
 	task.Description = description
 	task.Status = model.TaskStatus(status)
@@ -107,11 +122,19 @@ func (s *TaskService) UpdateTask(
 		return nil, err
 	}
 
+	// Publish TaskUpdated event
+	s.publishEvent(ctx, event.TaskUpdated, event.TaskUpdatedPayload{
+		TaskID:    task.ID,
+		Title:     task.Title,
+		OldStatus: oldStatus,
+		NewStatus: status,
+	})
+
 	return task, nil
 }
 
 func (s *TaskService) DeleteTask(ctx context.Context, taskID uuid.UUID) error {
-	_, err := s.repo.GetByID(ctx, taskID)
+	task, err := s.repo.GetByID(ctx, taskID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrTaskNotFound
@@ -119,7 +142,32 @@ func (s *TaskService) DeleteTask(ctx context.Context, taskID uuid.UUID) error {
 		return err
 	}
 
-	return s.repo.Delete(ctx, taskID)
+	if err := s.repo.Delete(ctx, taskID); err != nil {
+		return err
+	}
+
+	// Publish TaskDeleted event
+	s.publishEvent(ctx, event.TaskDeleted, event.TaskDeletedPayload{
+		TaskID:    task.ID,
+		ProjectID: task.ProjectID,
+	})
+
+	return nil
+}
+
+// publishEvent adalah helper internal untuk fire-and-forget event publishing.
+// Error di-log tapi tidak menggagalkan operasi utama (eventual consistency).
+func (s *TaskService) publishEvent(ctx context.Context, eventType event.EventType, payload any) {
+	if s.eventBus == nil {
+		return
+	}
+
+	e := event.NewEvent(eventType, payload)
+	if err := s.eventBus.Publish(ctx, e); err != nil {
+		// Log error tapi jangan gagalkan operasi utama
+		// Event publishing failure != business logic failure
+		_ = err
+	}
 }
 
 func isValidTaskStatus(status string) bool {
