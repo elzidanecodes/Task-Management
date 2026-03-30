@@ -12,6 +12,7 @@ import (
 
 	"github.com/elzidanecodes/Task-Management/internal/config"
 	"github.com/elzidanecodes/Task-Management/internal/event"
+	eventhandler "github.com/elzidanecodes/Task-Management/internal/event/handler"
 	"github.com/elzidanecodes/Task-Management/internal/handler"
 	"github.com/elzidanecodes/Task-Management/internal/middleware"
 	"github.com/elzidanecodes/Task-Management/internal/repository"
@@ -44,8 +45,17 @@ func main() {
 	eventBus := event.NewMemoryBus()
 	eventWorker := event.NewWorker(eventBus, event.WithWorkerCount(3))
 
-	// TODO: Register event handlers di sini (Step 4)
-	// eventWorker.Subscribe(event.TaskCreated, handlers.OnTaskCreated)
+	// REGISTER EVENT HANDLERS
+	// Log handlers — audit trail untuk semua event
+	eventWorker.Subscribe(event.TaskCreated, eventhandler.OnTaskCreatedLog)
+	eventWorker.Subscribe(event.TaskUpdated, eventhandler.OnTaskUpdatedLog)
+	eventWorker.Subscribe(event.TaskDeleted, eventhandler.OnTaskDeletedLog)
+	eventWorker.Subscribe(event.TaskAssigned, eventhandler.OnTaskAssignedLog)
+
+	// Notification handlers — simulate push/email notifications
+	eventWorker.Subscribe(event.TaskCreated, eventhandler.OnTaskCreatedNotify)
+	eventWorker.Subscribe(event.TaskUpdated, eventhandler.OnTaskUpdatedNotify)
+	eventWorker.Subscribe(event.TaskAssigned, eventhandler.OnTaskAssignedNotify)
 
 	// Start worker pool
 	eventWorker.Start(context.Background())
